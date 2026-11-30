@@ -28,6 +28,7 @@ const QUICK_PROMPTS = [
 const CortanaChat: React.FC = () => {
   const domain = useCortanaDomain();
   const meta = DOMAIN_META[domain];
+  const domainLabel = domain;
   const online = useCortana();
   const offline = useCortanaOffline();
   const [mode, setMode] = useState<'online' | 'offline'>('online');
@@ -117,47 +118,55 @@ const CortanaChat: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-12rem)] max-h-[780px]">
-      {/* Mode Toggle */}
-      <div className="flex items-center gap-2 mb-3">
-        <div className="flex rounded-lg border border-border/50 overflow-hidden text-sm">
-          <button
-            onClick={() => setMode('online')}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 transition-colors font-medium',
-              mode === 'online'
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-card text-muted-foreground hover:bg-muted'
-            )}
-          >
-            <Wifi className="h-3.5 w-3.5" />
-            IA Online
-          </button>
-          <button
-            onClick={() => setMode('offline')}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 transition-colors font-medium',
-              mode === 'offline'
-                ? 'bg-primary text-primary-foreground'
-                : 'bg-card text-muted-foreground hover:bg-muted'
-            )}
-          >
-            <Search className="h-3.5 w-3.5" />
-            Busca Local
-          </button>
+    <div className="flex flex-col h-[calc(100vh-12rem)] max-h-[800px] rounded-2xl border border-border/50 bg-card/60 backdrop-blur-xl shadow-xl shadow-primary/5 overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/40 bg-gradient-to-r from-primary/10 via-transparent to-transparent">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="relative">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary/60 flex items-center justify-center shadow-md shadow-primary/20">
+              <Bot className="h-5 w-5 text-primary-foreground" />
+            </div>
+            <span className={cn('absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-card', mode === 'online' ? 'bg-green-500' : 'bg-amber-500')} />
+          </div>
+          <div className="min-w-0">
+            <p className="font-semibold text-sm leading-tight truncate">{meta.short}</p>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {mode === 'online' ? 'IA online · respostas com base nas fontes' : 'Busca local · sem consumir tokens'}
+            </p>
+          </div>
         </div>
-        <span className="text-xs text-muted-foreground">
-          {mode === 'online' ? 'Respostas inteligentes com IA' : 'Busca por palavras-chave — sem consumir tokens'}
-        </span>
+        <div className="flex items-center gap-2">
+          <div className="flex p-0.5 rounded-xl bg-muted/60 text-xs">
+            <button
+              onClick={() => setMode('online')}
+              className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all',
+                mode === 'online' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+            >
+              <Wifi className="h-3.5 w-3.5" /> IA Online
+            </button>
+            <button
+              onClick={() => setMode('offline')}
+              className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all',
+                mode === 'offline' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+            >
+              <Search className="h-3.5 w-3.5" /> Busca Local
+            </button>
+          </div>
+          {active.messages.length > 0 && (
+            <Button size="icon" variant="ghost" onClick={active.clearChat} title="Limpar conversa" className="h-8 w-8 rounded-lg text-muted-foreground">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/50 backdrop-blur-sm">
-        <ScrollArea className="h-full p-5" ref={scrollRef}>
+      <div className="flex-1 overflow-hidden">
+        <ScrollArea className="h-full px-5 py-6" ref={scrollRef}>
           {active.messages.length === 0 ? (
             <WelcomeScreen mode={mode} onQuickPrompt={(p) => active.sendMessage(p)} />
           ) : (
-            <div className="space-y-5">
+            <div className="space-y-6 max-w-3xl mx-auto">
               {active.messages.map((msg) => (
                 <MessageBubble key={msg.id} message={msg} />
               ))}
@@ -178,20 +187,9 @@ const CortanaChat: React.FC = () => {
         </ScrollArea>
       </div>
 
-      {/* Input bar */}
-      <div className="mt-3 flex gap-2 items-end">
-        <div className="flex-1 relative">
-          <Textarea
-            ref={textareaRef}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={mode === 'online' ? `Pergunte ao ${meta.short}...`.replace('ao Cortana','à Cortana') : 'Buscar na base de conhecimento...'}
-            className="min-h-[52px] max-h-[140px] resize-none rounded-xl bg-card border-border/50 pr-12 text-sm shadow-sm focus-visible:ring-primary/30"
-            rows={1}
-          />
-        </div>
-        <div className="flex gap-1.5">
+      {/* Composer */}
+      <div className="border-t border-border/40 bg-background/40 px-4 py-3">
+        <div className="max-w-3xl mx-auto flex items-end gap-2 rounded-2xl border border-border/60 bg-card px-2 py-2 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 transition">
           <input
             ref={pdfInputRef}
             type="file"
@@ -205,32 +203,39 @@ const CortanaChat: React.FC = () => {
           />
           <Button
             size="icon"
-            variant="outline"
+            variant="ghost"
             onClick={() => pdfInputRef.current?.click()}
             disabled={pdfLoading || active.isLoading}
             title="Enviar PDF do MEXX para análise completa"
-            className="h-[52px] w-[52px] rounded-xl text-primary border-primary/30 hover:bg-primary/10 relative"
+            className="h-10 w-10 rounded-xl text-primary hover:bg-primary/10 relative shrink-0"
           >
             {pdfLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <FileUp className="h-5 w-5" />}
             {pdfLoading && (
-              <span className="absolute -bottom-1 left-1 right-1 text-[9px] font-bold text-primary">{pdfProgress}%</span>
+              <span className="absolute -bottom-1 left-0 right-0 text-[9px] font-bold text-primary">{pdfProgress}%</span>
             )}
           </Button>
+          <Textarea
+            ref={textareaRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={mode === 'online' ? `Pergunte ao ${meta.short}...`.replace('ao Cortana','à Cortana') : 'Buscar na base de conhecimento...'}
+            className="min-h-[40px] max-h-[140px] resize-none border-0 bg-transparent shadow-none px-1 py-2 text-sm focus-visible:ring-0 focus-visible:ring-offset-0"
+            rows={1}
+          />
           {active.isLoading && mode === 'online' ? (
-            <Button size="icon" variant="destructive" onClick={online.stopGeneration} className="h-[52px] w-[52px] rounded-xl shadow-sm">
+            <Button size="icon" variant="destructive" onClick={online.stopGeneration} title="Parar" className="h-10 w-10 rounded-xl shrink-0">
               <StopCircle className="h-5 w-5" />
             </Button>
           ) : (
-            <Button size="icon" onClick={handleSend} disabled={!input.trim()} className="h-[52px] w-[52px] rounded-xl shadow-sm">
-              <Send className="h-5 w-5" />
-            </Button>
-          )}
-          {active.messages.length > 0 && (
-            <Button size="icon" variant="outline" onClick={active.clearChat} className="h-[52px] w-[52px] rounded-xl text-muted-foreground">
-              <Trash2 className="h-4 w-4" />
+            <Button size="icon" onClick={handleSend} disabled={!input.trim()} title="Enviar" className="h-10 w-10 rounded-xl shrink-0">
+              <Send className="h-4 w-4" />
             </Button>
           )}
         </div>
+        <p className="text-[10px] text-center text-muted-foreground/70 mt-2">
+          Enter para enviar · Shift+Enter quebra linha · Respostas baseadas apenas nas fontes de {domainLabel}
+        </p>
       </div>
     </div>
   );
@@ -301,7 +306,7 @@ const MessageBubble: React.FC<{ message: CortanaMessage }> = ({ message }) => {
           'rounded-2xl px-4 py-3',
           isUser
             ? 'bg-primary text-primary-foreground rounded-tr-md'
-            : 'bg-muted/40 border border-border/30 rounded-tl-md'
+            : 'bg-background/80 border border-border/40 shadow-sm rounded-tl-md'
         )}>
           {isUser ? (
             <p className="text-sm whitespace-pre-wrap leading-relaxed">{message.content}</p>

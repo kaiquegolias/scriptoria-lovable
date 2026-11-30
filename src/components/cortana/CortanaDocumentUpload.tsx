@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { parseSpreadsheet, sheetToRecordText, isSpreadsheetFile } from '@/utils/spreadsheetParser';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -100,6 +101,34 @@ const CortanaDocumentUpload: React.FC<{ onDocumentAdded?: () => void }> = ({ onD
     setUploads(prev => [...prev, docEntry]);
 
     try {
+      if (isSpreadsheetFile(file)) {
+        const sheets = await parseSpreadsheet(file);
+        let total = 0; let parts = 0;
+        for (const sh of sheets) {
+          const lines = sheetToRecordText(sh);
+          const header = `[PLANILHA] Aba: ${sh.name} | Colunas: ${sh.headers.join(' ; ')}`;
+          let chunk: string[] = [];
+          let size = 0;
+          const flush = async () => {
+            if (!chunk.length) return;
+            parts++;
+            const body = `${header}\n${chunk.join('\n')}`;
+            total += body.length;
+            await saveToKB(`${file.name} — ${sh.name} (parte ${parts})`, body, `upload:${file.name}`, 'Planilha');
+            chunk = []; size = 0;
+          };
+          for (const l of lines) {
+            if (size + l.length > 45000) await flush();
+            chunk.push(l); size += l.length + 1;
+          }
+          await flush();
+        }
+        if (!parts) throw new Error('Planilha vazia');
+        setUploads(prev => prev.map(u => u.name === file.name ? { ...u, status: 'done', chars: total } : u));
+        toast.success(`"${file.name}" adicionada: ${sheets.reduce((a, s) => a + s.rows.length, 0)} linhas em ${parts} parte(s).`);
+        onDocumentAdded?.();
+        return;
+      }
       const content = await extractTextFromFile(file);
       setUploads(prev => prev.map(u => u.name === file.name ? { ...u, status: 'saving', chars: content.length } : u));
 
@@ -114,10 +143,11 @@ const CortanaDocumentUpload: React.FC<{ onDocumentAdded?: () => void }> = ({ onD
       onDocumentAdded?.();
     } catch (err) {
       console.error('Error processing file:', err);
-      setUploads(prev => prev.map(u => u.name === file.name ? { ...u, status: 'error', error: 'Erro ao processar' } : u));
-      toast.error(`Erro ao processar "${file.name}"`);
+      const msg = err instanceof Error ? err.message : 'Erro ao processar';
+      setUploads(prev => prev.map(u => u.name === file.name ? { ...u, status: 'error', error: msg } : u));
+      toast.error(`Erro ao processar "${file.name}": ${msg}`);
     }
-  }, [onDocumentAdded]);
+  }, [onDocumentAdded, domain]);
 
   const handleFiles = (files: FileList | null) => {
     if (!files) return;

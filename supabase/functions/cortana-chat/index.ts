@@ -231,7 +231,7 @@ ${truncate(s.content || "", 500)}`)
       .map(d => ({ ...d, score: relevanceScore(`${d.title} ${d.content}`, keywords, products) }))
       .sort((a, b) => b.score - a.score);
 
-    for (const doc of rankedDocs.slice(0, 8)) {
+    for (const doc of rankedDocs.slice(0, 12)) {
       const sheetUrl = (doc.content || "").match(/https:\/\/docs\.google\.com\/spreadsheets\/[^\s)]+/)?.[0]
         || ((doc.source || "").includes("docs.google.com/spreadsheets") ? doc.source : null);
 
@@ -248,6 +248,26 @@ ${truncate(s.content || "", 500)}`)
             }
           }
           kbParts.push(`[PLANILHA] ${doc.title}\n${truncate(csv, 2500)}`);
+        }
+        continue;
+      }
+
+      if ((doc.content || "").startsWith("[PLANILHA]")) {
+        const lines = doc.content.split("\n");
+        const header = lines[0];
+        const rows = lines.slice(1);
+        const hits = rows
+          .map(l => {
+            const n = normalize(l);
+            let sc = ticketNums.some(t => l.includes(t)) ? 50 : 0;
+            for (const k of keywords) if (n.includes(k)) sc += k.includes(" ") ? 3 : 1;
+            return { l, sc };
+          })
+          .filter(r => r.sc > 0)
+          .sort((a, b) => b.sc - a.sc)
+          .slice(0, 25);
+        if (hits.length) {
+          kbParts.push(`${header} — ${doc.title} (${rows.length} linhas nesta parte; ${hits.length} relevantes)\n${hits.map(h => truncate(h.l, 500)).join("\n")}`);
         }
         continue;
       }
