@@ -9,6 +9,7 @@ import ReactMarkdown from 'react-markdown';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useCortanaDomain, DOMAIN_META } from '@/context/CortanaDomainContext';
+import AgentAvatar from './AgentAvatar';
 import { runMexxExtraction, ExtractedMexxData } from '@/utils/mexxPdfExtractor';
 
 const PNCP_PROMPTS = [
@@ -118,18 +119,24 @@ const CortanaChat: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-12rem)] max-h-[800px] rounded-2xl border border-border/50 bg-card/60 backdrop-blur-xl shadow-xl shadow-primary/5 overflow-hidden">
+    <div className="flex flex-col h-[calc(100vh-12rem)] max-h-[800px] rounded-2xl border border-border/50 bg-card/60 backdrop-blur-xl shadow-xl overflow-hidden">
+      <div className={cn('h-1 w-full bg-gradient-to-r', meta.gradient)} />
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/40 bg-gradient-to-r from-primary/10 via-transparent to-transparent">
+      <div className={cn('flex items-center justify-between gap-3 px-5 py-3 border-b border-border/40', meta.soft)}>
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary/60 flex items-center justify-center shadow-md shadow-primary/20">
-              <Bot className="h-5 w-5 text-primary-foreground" />
-            </div>
+            <AgentAvatar domain={domain} />
             <span className={cn('absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-card', mode === 'online' ? 'bg-green-500' : 'bg-amber-500')} />
           </div>
           <div className="min-w-0">
-            <p className="font-semibold text-sm leading-tight truncate">{meta.short}</p>
+            <div className="flex items-center gap-2">
+              <p className={cn('font-bold text-sm leading-tight truncate', meta.text)}>{meta.short}</p>
+              <div className="hidden md:flex gap-1">
+                {meta.traits.map((t) => (
+                  <span key={t} className={cn('rounded-full border px-1.5 py-0 text-[10px] font-medium', meta.border, meta.text)}>{t}</span>
+                ))}
+              </div>
+            </div>
             <p className="text-[11px] text-muted-foreground truncate">
               {mode === 'online' ? 'IA online · respostas com base nas fontes' : 'Busca local · sem consumir tokens'}
             </p>
@@ -173,9 +180,9 @@ const CortanaChat: React.FC = () => {
               {active.isLoading && active.messages[active.messages.length - 1]?.role !== 'assistant' && (
                 <div className="flex items-center gap-3 pl-12">
                   <div className="flex gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-primary animate-bounce" />
-                    <span className="w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '0.15s' }} />
-                    <span className="w-2 h-2 rounded-full bg-primary animate-bounce" style={{ animationDelay: '0.3s' }} />
+                    <span className={cn('w-2 h-2 rounded-full animate-bounce', meta.dot)} />
+                    <span className={cn('w-2 h-2 rounded-full animate-bounce', meta.dot)} style={{ animationDelay: '0.15s' }} />
+                    <span className={cn('w-2 h-2 rounded-full animate-bounce', meta.dot)} style={{ animationDelay: '0.3s' }} />
                   </div>
                   <span className="text-sm text-muted-foreground">
                     {mode === 'online' ? `${meta.short} está pensando...` : 'Buscando na base local...'}
@@ -189,7 +196,7 @@ const CortanaChat: React.FC = () => {
 
       {/* Composer */}
       <div className="border-t border-border/40 bg-background/40 px-4 py-3">
-        <div className="max-w-3xl mx-auto flex items-end gap-2 rounded-2xl border border-border/60 bg-card px-2 py-2 shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 transition">
+        <div className={'max-w-3xl mx-auto flex items-end gap-2 rounded-2xl border border-border/60 bg-card px-2 py-2 shadow-sm focus-within:ring-2 transition ' + meta.focus}>
           <input
             ref={pdfInputRef}
             type="file"
@@ -207,7 +214,7 @@ const CortanaChat: React.FC = () => {
             onClick={() => pdfInputRef.current?.click()}
             disabled={pdfLoading || active.isLoading}
             title="Enviar PDF do MEXX para análise completa"
-            className="h-10 w-10 rounded-xl text-primary hover:bg-primary/10 relative shrink-0"
+            className={cn('h-10 w-10 rounded-xl relative shrink-0', meta.text)}
           >
             {pdfLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <FileUp className="h-5 w-5" />}
             {pdfLoading && (
@@ -228,13 +235,13 @@ const CortanaChat: React.FC = () => {
               <StopCircle className="h-5 w-5" />
             </Button>
           ) : (
-            <Button size="icon" onClick={handleSend} disabled={!input.trim()} title="Enviar" className="h-10 w-10 rounded-xl shrink-0">
+            <Button size="icon" onClick={handleSend} disabled={!input.trim()} title="Enviar" className={cn('h-10 w-10 rounded-xl shrink-0 text-white border-0 bg-gradient-to-br', meta.gradient)}>
               <Send className="h-4 w-4" />
             </Button>
           )}
         </div>
         <p className="text-[10px] text-center text-muted-foreground/70 mt-2">
-          Enter para enviar · Shift+Enter quebra linha · Respostas baseadas apenas nas fontes de {domainLabel}
+          Enter para enviar · Shift+Enter quebra linha · {meta.motto} · fontes exclusivas de {domainLabel}
         </p>
       </div>
     </div>
@@ -246,20 +253,11 @@ const WelcomeScreen: React.FC<{ mode: string; onQuickPrompt: (p: string) => void
   const meta = DOMAIN_META[domain];
   return (
   <div className="flex flex-col items-center justify-center h-full text-center py-16 px-6">
-    <div className="relative mb-6">
-      <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-primary/20 to-primary/5 flex items-center justify-center shadow-lg shadow-primary/10">
-        {mode === 'online' ? <Sparkles className="h-10 w-10 text-primary" /> : <Search className="h-10 w-10 text-primary" />}
-      </div>
-      <div className={cn(
-        "absolute -bottom-1 -right-1 w-6 h-6 rounded-full border-2 border-background flex items-center justify-center",
-        mode === 'online' ? 'bg-green-500' : 'bg-amber-500'
-      )}>
-        {mode === 'online' ? <Zap className="h-3 w-3 text-primary-foreground" /> : <WifiOff className="h-3 w-3 text-primary-foreground" />}
-      </div>
-    </div>
-    <h3 className="text-2xl font-bold mb-2">
-      {mode === 'online' ? `Olá! Eu sou ${domain === 'PNCP' ? 'o adaPNCP' : 'a Cortana'} 👋` : 'Busca Local 🔍'}
+    <div className="mb-6"><AgentAvatar domain={domain} size="lg" animated /></div>
+    <h3 className={cn('text-2xl font-bold mb-1 bg-gradient-to-r bg-clip-text text-transparent', meta.gradient)}>
+      {mode === 'online' ? meta.greeting : 'Busca Local'}
     </h3>
+    <p className={cn('text-xs font-semibold uppercase tracking-widest mb-3', meta.text)}>{meta.motto}</p>
     <p className="text-muted-foreground text-sm max-w-md mb-8 leading-relaxed">
       {mode === 'online'
         ? `${meta.tagline}. Respondo apenas com base em scripts, chamados e documentos de ${domain}.`
@@ -270,7 +268,7 @@ const WelcomeScreen: React.FC<{ mode: string; onQuickPrompt: (p: string) => void
         <button
           key={i}
           onClick={() => onQuickPrompt(prompt.text)}
-          className="group text-left text-sm p-4 rounded-xl border border-border/50 bg-card/80 hover:bg-primary/5 hover:border-primary/30 transition-all duration-200 hover:shadow-sm"
+          className={cn('group text-left text-sm p-4 rounded-xl border border-border/50 bg-card/80 transition-all duration-200 hover:shadow-sm', meta.hoverCard)}
         >
           <span className="text-lg mb-1 block">{prompt.emoji}</span>
           <span className="text-muted-foreground group-hover:text-foreground transition-colors leading-snug">{prompt.text}</span>
@@ -287,17 +285,14 @@ const MessageBubble: React.FC<{ message: CortanaMessage }> = ({ message }) => {
 
   return (
     <div className={`flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`}>
-      <div className={cn(
-        'w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 shadow-sm',
-        isUser
-          ? 'bg-primary text-primary-foreground'
-          : 'bg-gradient-to-br from-primary/20 to-primary/5 border border-primary/10'
-      )}>
-        {isUser ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4 text-primary" />}
-      </div>
+      {isUser ? (
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 bg-muted text-foreground"><User className="h-4 w-4" /></div>
+      ) : (
+        <AgentAvatar domain={domain} size="sm" />
+      )}
       <div className={`flex-1 max-w-[85%] ${isUser ? 'text-right' : ''}`}>
         <div className={`flex items-center gap-2 mb-1.5 ${isUser ? 'justify-end' : ''}`}>
-          <span className="text-xs font-semibold">{isUser ? 'Você' : DOMAIN_META[domain].short}</span>
+          <span className={cn('text-xs font-semibold', !isUser && DOMAIN_META[domain].text)}>{isUser ? 'Você' : DOMAIN_META[domain].short}</span>
           <span className="text-[11px] text-muted-foreground/50">
             {message.timestamp.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
           </span>
@@ -305,8 +300,8 @@ const MessageBubble: React.FC<{ message: CortanaMessage }> = ({ message }) => {
         <div className={cn(
           'rounded-2xl px-4 py-3',
           isUser
-            ? 'bg-primary text-primary-foreground rounded-tr-md'
-            : 'bg-background/80 border border-border/40 shadow-sm rounded-tl-md'
+            ? cn('text-white rounded-tr-md bg-gradient-to-br', DOMAIN_META[domain].gradient)
+            : cn('bg-background/80 border border-l-4 shadow-sm rounded-tl-md', DOMAIN_META[domain].border, domain === 'PNCP' ? 'rounded-2xl rounded-tl-none' : '')
         )}>
           {isUser ? (
             <p className="text-sm whitespace-pre-wrap leading-relaxed">{message.content}</p>
