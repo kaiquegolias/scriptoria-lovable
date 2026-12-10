@@ -3,7 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { supabase } from '@/integrations/supabase/client';
+import { searchDocumentLocal } from '@/lib/local-ai/tasks';
+import { readDocumentLocal } from '@/lib/local-ai/files';
 import { toast } from 'sonner';
 import { FileUp, Search, Loader2, FileText, X, AlertCircle } from 'lucide-react';
 import AISearchResults from './AISearchResults';
@@ -37,61 +38,7 @@ const DocumentSearchTab: React.FC = () => {
   const [sourceInfo, setSourceInfo] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const extractTextFromFile = async (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      
-      reader.onload = async (e) => {
-        try {
-          const content = e.target?.result;
-          
-          if (file.type === 'application/pdf') {
-            // For PDF, we'll send the raw text content
-            // In a production app, you'd use a PDF parsing library
-            if (typeof content === 'string') {
-              resolve(content);
-            } else if (content instanceof ArrayBuffer) {
-              // Convert ArrayBuffer to text (basic extraction)
-              const decoder = new TextDecoder('utf-8');
-              const text = decoder.decode(content);
-              // Extract readable text from PDF (basic approach)
-              const extractedText = text
-                .replace(/[^\x20-\x7E\xA0-\xFF\u0100-\u017F\u0180-\u024F]/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-              resolve(extractedText || 'Não foi possível extrair texto do PDF. Tente um arquivo de texto.');
-            }
-          } else if (file.type === 'application/epub+zip' || file.name.endsWith('.epub')) {
-            // For EPUB, extract text content
-            if (content instanceof ArrayBuffer) {
-              const decoder = new TextDecoder('utf-8');
-              const text = decoder.decode(content);
-              // Basic text extraction from EPUB
-              const extractedText = text
-                .replace(/<[^>]+>/g, ' ')
-                .replace(/[^\x20-\x7E\xA0-\xFF\u0100-\u017F\u0180-\u024F]/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim();
-              resolve(extractedText || 'Não foi possível extrair texto do EPUB.');
-            }
-          } else {
-            // Plain text file
-            resolve(typeof content === 'string' ? content : '');
-          }
-        } catch (error) {
-          reject(error);
-        }
-      };
-      
-      reader.onerror = () => reject(new Error('Erro ao ler arquivo'));
-      
-      if (file.type === 'application/pdf' || file.type === 'application/epub+zip' || file.name.endsWith('.epub')) {
-        reader.readAsArrayBuffer(file);
-      } else {
-        reader.readAsText(file);
-      }
-    });
-  };
+  const extractTextFromFile = readDocumentLocal;
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
@@ -151,23 +98,10 @@ const DocumentSearchTab: React.FC = () => {
     setResult(null);
 
     try {
-      const { data, error } = await supabase.functions.invoke('ai-document-search', {
-        body: {
-          query: query.trim(),
-          documentContent: fileContent,
-          documentTitle: file?.name
-        }
-      });
-
-      if (error) throw error;
-
-      if (data.success && data.result) {
-        setResult(data.result);
-        setSourceInfo(data.sourceInfo || '');
-        toast.success('Análise concluída!');
-      } else {
-        toast.error(data.error || 'Erro na análise');
-      }
+      const data = await searchDocumentLocal(query.trim(), fileContent, file?.name || 'Documento');
+      setResult(data.result);
+      setSourceInfo(data.sourceInfo);
+      toast.success('Análise local concluída!');
     } catch (error) {
       console.error('Search error:', error);
       toast.error('Erro ao processar busca');

@@ -1,6 +1,8 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?url';
-import { supabase } from '@/integrations/supabase/client';
+import { readPDFLocal } from '@/lib/local-ai/files';
+import { generateJSON } from '@/lib/local-ai/tasks';
+import { z } from 'zod';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -37,48 +39,7 @@ export const extractPdfContent = async (
   file: File,
   onProgress?: (pct: number) => void
 ): Promise<PdfExtractionResult> => {
-  const buffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
-  const pages: string[] = [];
-  const pageImages: string[] = [];
-
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    const page = await pdf.getPage(pageNumber);
-    const content = await page.getTextContent();
-    const positionedItems = content.items
-      .filter((item) => 'str' in item && item.str.trim())
-      .map((item) => {
-        const ti = item as { str: string; transform?: number[] };
-        return { str: ti.str.trim(), x: ti.transform?.[4] ?? 0, y: ti.transform?.[5] ?? 0 };
-      })
-      .sort((a, b) => Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x);
-
-    const lines: string[] = [];
-    positionedItems.forEach((item) => {
-      const last = lines[lines.length - 1];
-      const previous = positionedItems[positionedItems.indexOf(item) - 1];
-      if (!last || (previous && Math.abs(previous.y - item.y) > 4)) lines.push(item.str);
-      else lines[lines.length - 1] = `${last} ${item.str}`;
-    });
-    pages.push(lines.join('\n'));
-
-    if (pageNumber <= 6) {
-      const baseViewport = page.getViewport({ scale: 1 });
-      const scale = Math.min(2, Math.max(1.15, 1400 / baseViewport.width));
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      const context = canvas.getContext('2d');
-      if (context) {
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        await page.render({ canvas, canvasContext: context, viewport }).promise;
-        pageImages.push(canvas.toDataURL('image/jpeg', 0.78));
-      }
-    }
-    onProgress?.(Math.round((pageNumber / pdf.numPages) * 70));
-  }
-
-  return { text: pages.join('\n\n').trim(), pageImages };
+  return { text: await readPDFLocal(file, onProgress), pageImages: [] };
 };
 
 const parseBrazilianDate = (value?: string) => {
@@ -169,21 +130,31 @@ export const runMexxExtraction = async (
   onProgress?.(75);
 
   try {
-    const { data, error } = await supabase.functions.invoke('extract-mexx-pdf', {
-      body: { pdfText: pdfContent.text, pageImages: pdfContent.pageImages, fileName: file.name },
+    const fieldSchema = z.object({
+      numero_chamado: z.string().optional(), usuario_nome: z.string().optional(), usuario_email: z.string().optional(),
+      usuario_telefone: z.string().optional(), usuario_cpf: z.string().optional(), data_abertura: z.string().optional(),
+      prioridade: z.string().optional(), categoria: z.string().optional(), orgao: z.string().optional(), descricao: z.string().optional(),
+      tem_anexo: z.boolean().optional(), sla_atendimento: z.string().optional(), sla_solucao: z.string().optional(),
+      previsao_solucao: z.string().optional(), time_atendimento: z.string().optional(), tipo_chamado: z.string().optional(),
+      status_portal: z.string().optional(), chave_ativacao: z.string().optional(), campos_personalizados: z.record(z.string()).optional(),
     });
-    onProgress?.(95);
-
-    if (error || data?.fallback || data?.error || !data?.data) {
-      console.warn('IA indisponível, usando extração local:', error || data?.error);
-      if (hasUsefulMexxData(localData)) {
-        onProgress?.(100);
-        return { data: localData, source: 'local' };
-      }
-      throw new Error(data?.error || 'Não foi possível identificar dados do MEXX neste PDF.');
+    let merged = localData;
+    // Process the whole document in bounded windows, not only its first pages.
+    for (let offset = 0; offset < pdfContent.text.length; offset += 3200) {
+      const part = pdfContent.text.slice(Math.max(0, offset - 200), offset + 3200);
+      const fields = await generateJSON('Você extrai campos de chamados MEXX. Copie somente valores presentes. Não invente. Retorne JSON, omitindo campos ausentes.',
+        `Texto do PDF:\n${part}\nExtraia: ${Object.keys(fieldSchema.shape).join(', ')}. campos_personalizados: objeto com todos os pares encontrados. Datas dd/mm/aaaa.`, fieldSchema);
+      // Reject textual values that cannot be read back in the source.
+      const validated = Object.fromEntries(Object.entries(fields).filter(([key,value]) =>
+        key === 'campos_personalizados' || (typeof value === 'string' && pdfContent.text.replace(/\s+/g,' ').includes(value.replace(/\s+/g,' ')))
+      )) as ExtractedMexxData;
+      validated.campos_personalizados = Object.fromEntries(Object.entries(fields.campos_personalizados || {}).filter(([k,v]) => pdfContent.text.includes(k) && pdfContent.text.replace(/\s+/g,' ').includes(v.replace(/\s+/g,' '))));
+      merged = mergeExtractedData(validated, merged);
+      onProgress?.(75 + Math.min(20, Math.round((offset + 3200) / pdfContent.text.length * 20)));
     }
-
-    const merged = mergeExtractedData(data.data as ExtractedMexxData, localData);
+    merged.data_abertura = parseBrazilianDate(merged.data_abertura);
+    merged.previsao_solucao = parseBrazilianDate(merged.previsao_solucao);
+    if (merged.numero_chamado) merged.titulo = `Chamado MEXX Nº ${merged.numero_chamado}`;
     onProgress?.(100);
     return { data: merged, source: 'ai' };
   } catch (e) {

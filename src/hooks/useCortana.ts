@@ -1,193 +1,58 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useCortanaDomain } from '@/context/CortanaDomainContext';
-
-export interface CortanaMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp: Date;
-}
-
-const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/cortana-chat`;
-
+import { generateLocal, checkWebGPU } from '@/lib/local-ai/engine';
+import { retrieveKnowledge } from '@/lib/local-ai/knowledge';
+import { agentPrompt, evidenceText } from '@/lib/local-ai/policy';
+export interface CortanaMessage { id: string; role: 'user'|'assistant'; content: string; timestamp: Date }
 export function useCortana() {
   const [messages, setMessages] = useState<CortanaMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const { user } = useAuth();
   const domain = useCortanaDomain();
   const abortRef = useRef<AbortController | null>(null);
-
+  const busyRef = useRef(false);
+  useEffect(() => { setMessages([]); abortRef.current?.abort(); return () => abortRef.current?.abort(); }, [domain, user?.id]);
   const sendMessage = useCallback(async (input: string) => {
-    if (!user || !input.trim()) return;
-
-    const userMsg: CortanaMessage = {
-      id: crypto.randomUUID(),
-      role: 'user',
-      content: input.trim(),
-      timestamp: new Date(),
-    };
-
-    setMessages(prev => [...prev, userMsg]);
-    setIsLoading(true);
-    const startedAt = Date.now();
-    let logSuccess = true;
-    let logError: string | null = null;
-
-    // Build message history for context
-    const chatHistory = [...messages, userMsg].map(m => ({
-      role: m.role as 'user' | 'assistant',
-      content: m.content,
-    }));
-
-    let assistantContent = '';
+    if (!user || !input.trim() || busyRef.current) return;
+    busyRef.current = true;
+    const controller = new AbortController(); abortRef.current = controller;
+    const userMsg: CortanaMessage = { id: crypto.randomUUID(), role:'user', content:input.trim(), timestamp:new Date() };
     const assistantId = crypto.randomUUID();
-
-    const upsertAssistant = (chunk: string) => {
-      assistantContent += chunk;
-      setMessages(prev => {
-        const last = prev[prev.length - 1];
-        if (last?.role === 'assistant' && last.id === assistantId) {
-          return prev.map((m, i) =>
-            i === prev.length - 1 ? { ...m, content: assistantContent } : m
-          );
-        }
-        return [...prev, {
-          id: assistantId,
-          role: 'assistant' as const,
-          content: assistantContent,
-          timestamp: new Date(),
-        }];
-      });
+    setMessages(prev => [...prev, userMsg]); setIsLoading(true);
+    const startedAt = Date.now(); let response = ''; let success = true; let errorMessage: string | null = null;
+    const append = (chunk: string) => {
+      if (controller.signal.aborted) return;
+      response += chunk;
+      setMessages(prev => prev.some(m => m.id === assistantId) ? prev.map(m => m.id === assistantId ? {...m, content:response} : m) : [...prev, {id:assistantId, role:'assistant', content:response, timestamp:new Date()}]);
     };
-
     try {
-      abortRef.current = new AbortController();
-
-      const resp = await fetch(CHAT_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
-        },
-        body: JSON.stringify({ messages: chatHistory, userId: user.id, domain }),
-        signal: abortRef.current.signal,
-      });
-
-      if (!resp.ok) {
-        const errorData = await resp.json().catch(() => ({}));
-        const errorMsg = errorData.error || `Erro ${resp.status}`;
-        
-        if (resp.status === 429) {
-          toast.error('Limite de requisições excedido. Tente novamente em alguns minutos.');
-        } else if (resp.status === 402) {
-          toast.error('Créditos insuficientes. Adicione créditos ao workspace.');
-        } else {
-          toast.error(errorMsg);
-        }
-        
-        setIsLoading(false);
-        return;
+      await checkWebGPU();
+      const query = `${messages.filter(m=>m.role==='user').slice(-1).map(m=>m.content.slice(0,350)).join(' ')} ${input}`;
+      const sources = await retrieveKnowledge(query, user.id, domain);
+      if (controller.signal.aborted) return;
+      if (!sources.length) append('Não encontrei conteúdo relevante nas fontes internas de ' + domain + ' para responder com precisão. Cadastre uma fonte ou detalhe o produto e o problema.');
+      else {
+        const history = messages.slice(-2).map(m => ({role:m.role,content:m.content.slice(0,350)}));
+        await generateLocal([
+          {role:'system',content:agentPrompt(domain) + '\nEstruture: Análise; Solução técnica; Resposta pronta (quando solicitada); Fontes; Confiança estimada (não medida).\nFONTES:\n' + evidenceText(sources)},
+          ...history, {role:'user',content:input},
+        ], {signal:controller.signal,onChunk:append});
       }
-
-      if (!resp.body) throw new Error('No response body');
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let textBuffer = '';
-      let streamDone = false;
-
-      while (!streamDone) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        textBuffer += decoder.decode(value, { stream: true });
-
-        let newlineIndex: number;
-        while ((newlineIndex = textBuffer.indexOf('\n')) !== -1) {
-          let line = textBuffer.slice(0, newlineIndex);
-          textBuffer = textBuffer.slice(newlineIndex + 1);
-
-          if (line.endsWith('\r')) line = line.slice(0, -1);
-          if (line.startsWith(':') || line.trim() === '') continue;
-          if (!line.startsWith('data: ')) continue;
-
-          const jsonStr = line.slice(6).trim();
-          if (jsonStr === '[DONE]') {
-            streamDone = true;
-            break;
-          }
-
-          try {
-            const parsed = JSON.parse(jsonStr);
-            const content = parsed.choices?.[0]?.delta?.content as string | undefined;
-            if (content) upsertAssistant(content);
-          } catch {
-            textBuffer = line + '\n' + textBuffer;
-            break;
-          }
-        }
-      }
-
-      // Final flush
-      if (textBuffer.trim()) {
-        for (let raw of textBuffer.split('\n')) {
-          if (!raw) continue;
-          if (raw.endsWith('\r')) raw = raw.slice(0, -1);
-          if (raw.startsWith(':') || raw.trim() === '') continue;
-          if (!raw.startsWith('data: ')) continue;
-          const jsonStr = raw.slice(6).trim();
-          if (jsonStr === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(jsonStr);
-            const content = parsed.choices?.[0]?.delta?.content as string | undefined;
-            if (content) upsertAssistant(content);
-          } catch { /* ignore */ }
-        }
-      }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      console.error('Cortana chat error:', err);
-      logSuccess = false;
-      logError = err instanceof Error ? err.message : 'Erro desconhecido';
-      toast.error('Erro ao comunicar com a Cortana.');
+    } catch (error) {
+      if (controller.signal.aborted) { success = false; errorMessage = 'Geração interrompida pelo usuário'; return; }
+      success = false; errorMessage = error instanceof Error ? error.message : 'Falha na IA local';
+      append('\n\n' + errorMessage); toast.error(errorMessage);
     } finally {
-      setIsLoading(false);
-      abortRef.current = null;
-
-      // Log query for training/metrics dashboard (fire-and-forget)
-      try {
-        await supabase.from('cortana_queries').insert({
-          dominio: domain,
-          user_id: user.id,
-          pergunta: userMsg.content.slice(0, 2000),
-          resposta_preview: assistantContent.slice(0, 500) || null,
-          mode: 'online',
-          latency_ms: Date.now() - startedAt,
-          success: logSuccess,
-          error_message: logError,
-        });
-      } catch (logErr) {
-        console.warn('Failed to log cortana query:', logErr);
-      }
+      if (abortRef.current === controller) { abortRef.current = null; setIsLoading(false); }
+      busyRef.current = false;
+      // Keep existing DB enum compatibility; the stored preview identifies the local engine.
+      await supabase.from('cortana_queries').insert({ dominio:domain,user_id:user.id,pergunta:userMsg.content.slice(0,2000),resposta_preview:('[WebLLM local] ' + response).slice(0,500),mode:'offline',latency_ms:Date.now()-startedAt,success,error_message:errorMessage });
     }
-  }, [user, messages, domain]);
-
-  const clearChat = useCallback(() => {
-    setMessages([]);
-  }, []);
-
-  const stopGeneration = useCallback(() => {
-    abortRef.current?.abort();
-    setIsLoading(false);
-  }, []);
-
-  return {
-    messages,
-    isLoading,
-    sendMessage,
-    clearChat,
-    stopGeneration,
-  };
+  }, [user,messages,domain]);
+  const clearChat = useCallback(() => { abortRef.current?.abort(); setMessages([]); }, []);
+  const stopGeneration = useCallback(() => { abortRef.current?.abort(); }, []);
+  return {messages,isLoading,sendMessage,clearChat,stopGeneration};
 }

@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { useCortanaDomain, DOMAIN_META } from '@/context/CortanaDomainContext';
 import AgentAvatar from './AgentAvatar';
+import LocalAIStatus from './LocalAIStatus';
 import { runMexxExtraction, ExtractedMexxData } from '@/utils/mexxPdfExtractor';
 
 const PNCP_PROMPTS = [
@@ -122,7 +123,7 @@ const CortanaChat: React.FC = () => {
     <div className="flex flex-col h-[calc(100vh-12rem)] max-h-[800px] rounded-2xl border border-border/50 bg-card/60 backdrop-blur-xl shadow-xl overflow-hidden">
       <div className={cn('h-1 w-full bg-gradient-to-r', meta.gradient)} />
       {/* Header */}
-      <div className={cn('flex items-center justify-between gap-3 px-5 py-3 border-b border-border/40', meta.soft)}>
+      <div className={cn('flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-border/40', meta.soft)}>
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative">
             <AgentAvatar domain={domain} />
@@ -138,26 +139,26 @@ const CortanaChat: React.FC = () => {
               </div>
             </div>
             <p className="text-[11px] text-muted-foreground truncate">
-              {mode === 'online' ? 'IA online · respostas com base nas fontes' : 'Busca local · sem consumir tokens'}
+              {mode === 'online' ? 'IA no dispositivo · WebLLM' : 'Busca na base · sem geração'}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex p-0.5 rounded-xl bg-muted/60 text-xs">
-            <button
+            <Button variant="ghost" size="sm"
               onClick={() => setMode('online')}
               className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all',
                 mode === 'online' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
             >
-              <Wifi className="h-3.5 w-3.5" /> IA Online
-            </button>
-            <button
+              <Wifi className="h-3.5 w-3.5" /> IA Local
+            </Button>
+            <Button variant="ghost" size="sm"
               onClick={() => setMode('offline')}
               className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-all',
                 mode === 'offline' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
             >
               <Search className="h-3.5 w-3.5" /> Busca Local
-            </button>
+            </Button>
           </div>
           {active.messages.length > 0 && (
             <Button size="icon" variant="ghost" onClick={active.clearChat} title="Limpar conversa" className="h-8 w-8 rounded-lg text-muted-foreground">
@@ -166,6 +167,8 @@ const CortanaChat: React.FC = () => {
           )}
         </div>
       </div>
+
+      {mode === 'online' && <LocalAIStatus />}
 
       {/* Messages */}
       <div className="flex-1 overflow-hidden">
@@ -241,7 +244,7 @@ const CortanaChat: React.FC = () => {
           )}
         </div>
         <p className="text-[10px] text-center text-muted-foreground/70 mt-2">
-          Enter para enviar · Shift+Enter quebra linha · {meta.motto} · fontes exclusivas de {domainLabel}
+          Inferência gratuita no dispositivo · fontes exclusivas de {domainLabel}
         </p>
       </div>
     </div>
@@ -261,7 +264,7 @@ const WelcomeScreen: React.FC<{ mode: string; onQuickPrompt: (p: string) => void
     <p className="text-muted-foreground text-sm max-w-md mb-8 leading-relaxed">
       {mode === 'online'
         ? `${meta.tagline}. Respondo apenas com base em scripts, chamados e documentos de ${domain}.`
-        : 'Pesquise diretamente na base de conhecimento sem consumir tokens. Ideal para buscas rápidas por palavras-chave.'}
+        : 'Pesquise diretamente na base de conhecimento sem geração de texto. Ideal para buscas rápidas por palavras-chave.'}
     </p>
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-lg">
       {(domain === 'PNCP' ? PNCP_PROMPTS : QUICK_PROMPTS).map((prompt, i) => (

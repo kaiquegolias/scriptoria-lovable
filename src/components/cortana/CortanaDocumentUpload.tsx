@@ -1,3 +1,4 @@
+import { readDocumentLocal } from '@/lib/local-ai/files';
 import { useCortanaDomain } from '@/context/CortanaDomainContext';
 import React, { useState, useRef, useCallback } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -49,25 +50,7 @@ const ACCEPTED_TYPES = [
 ];
 const ACCEPTED_EXTENSIONS = ['.pdf', '.epub', '.xls', '.xlsx', '.txt', '.csv'];
 
-const extractTextFromFile = async (file: File): Promise<string> => {
-  const nameLower = file.name.toLowerCase();
-  if (file.type === 'application/pdf' || nameLower.endsWith('.pdf')) {
-    const text = await extractPdfText(file);
-    if (!text || text.length < 20) {
-      throw new Error('PDF sem texto extraível (possivelmente escaneado). Use OCR antes de subir.');
-    }
-    return text;
-  }
-  if (nameLower.endsWith('.epub')) {
-    const buffer = await file.arrayBuffer();
-    const decoder = new TextDecoder('utf-8');
-    return decoder.decode(buffer)
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/[^\x20-\x7E\xA0-\xFF\u0100-\u017F\u0180-\u024F\u00C0-\u00FF]/g, ' ')
-      .replace(/\s+/g, ' ').trim();
-  }
-  return await file.text();
-};
+const extractTextFromFile = readDocumentLocal;
 
 const CortanaDocumentUpload: React.FC<{ onDocumentAdded?: () => void }> = ({ onDocumentAdded }) => {
   const [uploads, setUploads] = useState<UploadedDoc[]>([]);

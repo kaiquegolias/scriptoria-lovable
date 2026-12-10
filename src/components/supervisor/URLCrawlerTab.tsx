@@ -7,6 +7,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { Link, Search, Loader2, Globe, CheckCircle, XCircle } from 'lucide-react';
 import AISearchResults from './AISearchResults';
+import { searchDocumentLocal } from '@/lib/local-ai/tasks';
 
 interface AnaliseInterna {
   fontesEncontradas: string[];
@@ -114,22 +115,10 @@ const URLCrawlerTab: React.FC = () => {
     setResult(null);
 
     try {
-      const { data, error } = await supabase.functions.invoke('ai-document-search', {
-        body: {
-          query: query.trim(),
-          urlContents: crawledUrls.map(u => ({ url: u.url, content: u.content }))
-        }
-      });
-
-      if (error) throw error;
-
-      if (data.success && data.result) {
-        setResult(data.result);
-        setSourceInfo(data.sourceInfo || '');
-        toast.success('Análise concluída!');
-      } else {
-        toast.error(data.error || 'Erro na análise');
-      }
+      const data = await searchDocumentLocal(query.trim(), crawledUrls.filter(u => !u.error).map(u => `[URL] ${u.url}\n${u.content}`).join('\n\n'), 'Páginas consultadas');
+      setResult(data.result);
+      setSourceInfo(data.sourceInfo);
+      toast.success('Análise local concluída!');
     } catch (error) {
       console.error('Search error:', error);
       toast.error('Erro ao processar busca');

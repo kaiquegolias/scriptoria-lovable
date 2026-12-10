@@ -153,7 +153,7 @@ export function useCortanaOffline() {
       if (top.length === 0) {
         response = keywords.length === 0
           ? `Não consegui identificar termos de busca na sua mensagem. Tente perguntar de forma mais específica, por exemplo:\n\n- "erro tramitação SEI"\n- "chamado 33304336"\n- "script repositório de estruturas"`
-          : `Não encontrei resultados para: **${keywords.join(', ')}**\n\nSugestões:\n- Use termos mais específicos (ex: nome do produto, número do chamado)\n- Verifique se há scripts ou documentos cadastrados sobre o assunto\n- Tente o modo **IA Online** para uma análise mais inteligente`;
+          : `Não encontrei resultados para: **${keywords.join(', ')}**\n\nSugestões:\n- Use termos mais específicos (ex: nome do produto, número do chamado)\n- Verifique se há scripts ou documentos cadastrados sobre o assunto\n- Tente o modo **IA Local** para uma análise mais inteligente`;
       } else {
         const typeLabel = { script: 'Script', ticket: 'Chamado', kb: 'Documento' };
         const typeIcon = { script: '📝', ticket: '🎫', kb: '📄' };

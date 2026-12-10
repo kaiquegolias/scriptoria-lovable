@@ -68,7 +68,7 @@ const AIInsightsPanel: React.FC<AIInsightsPanelProps> = ({ metrics, analysisType
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg flex items-center gap-2">
             <Brain className="h-5 w-5 text-primary" />
-            Análise com IA (Gemini)
+            Análise com IA Local
             {isCached && (
               <Badge variant="outline" className="text-xs">
                 <Clock className="h-3 w-3 mr-1" />

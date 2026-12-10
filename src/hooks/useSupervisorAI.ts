@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { analyzeSupervisorLocal } from '@/lib/local-ai/tasks';
 import { toast } from 'sonner';
 import { SupervisorMetrics } from './useSupervisorMetrics';
 
@@ -88,32 +88,10 @@ export function useSupervisorAI() {
       setLoading(true);
       setError(null);
 
-      const { data, error: fnError } = await supabase.functions.invoke('supervisor-ai-analysis', {
-        body: { analysisType, metrics }
-      });
-
-      if (fnError) throw fnError;
-
-      if (data.error) {
-        if (data.error.includes('Rate limit')) {
-          toast.error('Limite de requisições excedido. Tente novamente em alguns minutos.');
-        } else if (data.error.includes('Payment')) {
-          toast.error('Créditos insuficientes. Adicione créditos ao seu workspace.');
-        } else {
-          toast.error(data.error);
-        }
-        setError(data.error);
-        return null;
-      }
-
-      setAnalysis(data.analysis);
-      setIsCached(data.cached || false);
-      
-      if (data.cached) {
-        toast.info('Análise recuperada do cache (válida por 1 hora)');
-      }
-      
-      return data.analysis;
+      const result = await analyzeSupervisorLocal(analysisType, metrics);
+      setAnalysis(result);
+      setIsCached(false);
+      return result;
     } catch (err) {
       console.error('Error getting AI analysis:', err);
       const errorMessage = err instanceof Error ? err.message : 'Erro ao obter análise da IA';
