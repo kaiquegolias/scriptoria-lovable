@@ -16,28 +16,29 @@ export type Database = {
     Tables: {
       ai_analysis_cache: {
         Row: {
-          analysis_result: Json
+          analysis_result: NonNullable<Json>
           analysis_type: string
           created_at: string
           expires_at: string
           id: string
-          metrics_snapshot: Json
+          metrics_snapshot: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
-          analysis_result: Json
+          analysis_result: NonNullable<Json>
           analysis_type: string
           created_at?: string
           expires_at?: string
           id?: string
-          metrics_snapshot: Json
+          metrics_snapshot: NonNullable<Json>
         }
         Update: {
-          analysis_result?: Json
+          analysis_result?: NonNullable<Json>
           analysis_type?: string
           created_at?: string
           expires_at?: string
           id?: string
-          metrics_snapshot?: Json
+          metrics_snapshot?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -51,6 +52,7 @@ export type Database = {
           sample_logs: Json | null
           triggered_at: string
         }
+        ComputedFields: never
         Insert: {
           alert_id: string
           id?: string
@@ -98,6 +100,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           condition_query: string
           created_at?: string
@@ -151,6 +154,7 @@ export type Database = {
           user_email: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string | null
@@ -222,6 +226,7 @@ export type Database = {
           usuario_nome: string | null
           usuario_telefone: string | null
         }
+        ComputedFields: never
         Insert: {
           acompanhamento: string
           assunto?: string | null
@@ -319,6 +324,7 @@ export type Database = {
           success: boolean | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           confidence?: number | null
           created_at?: string
@@ -362,6 +368,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           chamado_ids?: string[] | null
           completed?: boolean
@@ -395,6 +402,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           alert_id: string
           dismissed_at?: string | null
@@ -416,6 +424,7 @@ export type Database = {
           ticket_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           dismissed_at?: string | null
           id?: string
@@ -450,6 +459,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           category?: string | null
           content: string
@@ -486,6 +496,7 @@ export type Database = {
           tokens: Json | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           content_preview?: string | null
           created_at?: string | null
@@ -518,6 +529,7 @@ export type Database = {
           ticket_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string | null
@@ -552,6 +564,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cargo?: string | null
           created_at?: string
@@ -583,6 +596,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -618,6 +632,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           estruturante: string
@@ -661,6 +676,7 @@ export type Database = {
           usage_count: number | null
           versao: string | null
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string | null
@@ -705,6 +721,7 @@ export type Database = {
           subsystem: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           details?: Json | null
@@ -741,6 +758,7 @@ export type Database = {
           user_email: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           entity_id?: string | null
           entity_type?: string | null
@@ -782,6 +800,7 @@ export type Database = {
           ticket_id: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           content?: string | null
           created_at?: string | null
@@ -820,6 +839,7 @@ export type Database = {
           suggested_ticket_id: string | null
           ticket_id: string
         }
+        ComputedFields: never
         Insert: {
           applied?: boolean | null
           created_at?: string | null
