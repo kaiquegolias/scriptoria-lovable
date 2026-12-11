@@ -89,7 +89,7 @@ export function useSupervisorAI() {
       setError(null);
 
       const result = await analyzeSupervisorLocal(analysisType, metrics);
-      setAnalysis(result);
+      setAnalysis(result as any);
       setIsCached(false);
       return result;
     } catch (err) {

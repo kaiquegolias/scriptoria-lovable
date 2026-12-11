@@ -49,7 +49,7 @@ export async function initializeLocalAI(): Promise<WebWorkerMLCEngine> {
       worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
       try {
         engine = await CreateWebWorkerMLCEngine(worker, model, {
-          appConfig: { ...prebuiltAppConfig, useIndexedDBCache: true },
+          appConfig: { ...prebuiltAppConfig, cacheBackend: "indexeddb" } as any,
           initProgressCallback: report => update({ status: 'loading', progress: Math.max(0, Math.min(100, Math.round(report.progress * 100))), message: report.progress < 1 ? 'Baixando e inicializando modelo…' : 'Finalizando inicialização…' }),
         }, { context_window_size: 4096 });
         update({ status: 'ready', progress: 100, message: 'Modelo pronto · inferência no dispositivo' });

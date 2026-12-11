@@ -116,7 +116,7 @@ const URLCrawlerTab: React.FC = () => {
 
     try {
       const data = await searchDocumentLocal(query.trim(), crawledUrls.filter(u => !u.error).map(u => `[URL] ${u.url}\n${u.content}`).join('\n\n'), 'Páginas consultadas');
-      setResult(data.result);
+      setResult(data.result as any);
       setSourceInfo(data.sourceInfo);
       toast.success('Análise local concluída!');
     } catch (error) {

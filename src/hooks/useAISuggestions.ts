@@ -40,7 +40,7 @@ export function useAISuggestions() {
 
       const suggestions = await suggestTicketLocal(ticketId, user.id);
 
-      setSuggestion(suggestions);
+      setSuggestion(suggestions as any);
       return suggestions;
     } catch (err) {
       console.error('Error getting AI suggestions:', err);

@@ -99,7 +99,7 @@ const DocumentSearchTab: React.FC = () => {
 
     try {
       const data = await searchDocumentLocal(query.trim(), fileContent, file?.name || 'Documento');
-      setResult(data.result);
+      setResult(data.result as any);
       setSourceInfo(data.sourceInfo);
       toast.success('Análise local concluída!');
     } catch (error) {
