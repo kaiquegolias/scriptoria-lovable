@@ -31,6 +31,7 @@ const Navbar = () => {
     { to: '/supervisor', label: 'Supervisor' },
     { to: '/biblioteca', label: 'Biblioteca' },
     { to: '/cortana', label: 'Cortana', icon: Sparkles },
+    { to: '/manutencao-ia', label: 'Manutenção da IA' },
   ];
 
   const isActive = (link: typeof navLinks[0]) => {

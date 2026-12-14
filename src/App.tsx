@@ -16,6 +16,7 @@ import GeradorScripts from '@/pages/GeradorScripts';
 import ScriptsModelos from '@/pages/ScriptsModelos';
 import Supervisor from '@/pages/Supervisor';
 import Biblioteca from '@/pages/Biblioteca';
+import ManutencaoIA from './pages/ManutencaoIA';
 import Cortana from '@/pages/Cortana';
 
 import Navbar from '@/components/layout/Navbar';
@@ -47,6 +48,7 @@ function App() {
               <Route path="/supervisor" element={<Supervisor />} />
               <Route path="/biblioteca" element={<Biblioteca />} />
               <Route path="/cortana" element={<Cortana />} />
+              <Route path="/manutencao-ia" element={<ManutencaoIA />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </main>
