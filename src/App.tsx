@@ -24,7 +24,6 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import { PdfImportProvider } from '@/context/PdfImportContext';
 import PdfImportFloating from '@/components/chamados/PdfImportFloating';
 import CortanaFloating from '@/components/cortana/CortanaFloating';
-import LocalAIStatus from '@/components/cortana/LocalAIStatus';
 
 function App() {
   return (
@@ -55,7 +54,6 @@ function App() {
           <Toaster position="bottom-right" />
           <PdfImportFloating />
           <CortanaFloating />
-          <LocalAIStatus floating />
         </div>
         </PdfImportProvider>
       </ThemeProvider>

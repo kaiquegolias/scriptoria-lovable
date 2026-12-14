@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { suggestTicketLocal } from '@/lib/local-ai/tasks';
+import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
 
@@ -38,10 +38,26 @@ export function useAISuggestions() {
       setLoading(true);
       setError(null);
 
-      const suggestions = await suggestTicketLocal(ticketId, user.id);
+      const { data, error: fnError } = await supabase.functions.invoke('ai-suggestions', {
+        body: { ticketId, userId: user.id }
+      });
 
-      setSuggestion(suggestions as any);
-      return suggestions;
+      if (fnError) throw fnError;
+
+      if (data.error) {
+        if (data.error.includes('Rate limit')) {
+          toast.error('Limite de requisições excedido. Tente novamente em alguns minutos.');
+        } else if (data.error.includes('Payment')) {
+          toast.error('Créditos insuficientes. Adicione créditos ao seu workspace.');
+        } else {
+          toast.error(data.error);
+        }
+        setError(data.error);
+        return null;
+      }
+
+      setSuggestion(data.suggestions);
+      return data.suggestions;
     } catch (err) {
       console.error('Error getting AI suggestions:', err);
       const errorMessage = err instanceof Error ? err.message : 'Erro ao obter sugestões da IA';
