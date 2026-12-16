@@ -8,39 +8,37 @@ import { Progress } from '@/components/ui/progress';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Wrench, RefreshCw, Landmark, Sparkles, Clock, AlertTriangle } from 'lucide-react';
-import { startOfPacificDay, DEFAULT_DAILY_LIMIT, DEFAULT_MINUTE_LIMIT } from '@/lib/aiQuota';
+import { fetchAllRows } from '@/lib/fetchAll';
+import {
+  DEFAULT_DAILY_LIMIT,
+  DEFAULT_MINUTE_LIMIT,
+  parseDailyLimit,
+  startOfPacificDay,
+  summarizeAIUsage,
+  type AIUsageRow,
+} from '@/lib/aiQuota';
 
 const LIMIT_KEY = 'thoth:ai-daily-limit';
 
 const ManutencaoIA: React.FC = () => {
   const { user } = useAuth();
-  const [limit, setLimit] = useState<number>(() => Number(localStorage.getItem(LIMIT_KEY)) || DEFAULT_DAILY_LIMIT);
+  const [limit, setLimit] = useState<number>(() => (
+    parseDailyLimit(Number(localStorage.getItem(LIMIT_KEY) || DEFAULT_DAILY_LIMIT))
+  ));
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ['ai-quota'],
+    queryKey: ['ai-quota', user?.id],
     enabled: !!user,
     refetchInterval: 30000,
     queryFn: async () => {
-      const start = startOfPacificDay();
-      const { data, error } = await supabase
+      const rows = await fetchAllRows<AIUsageRow>(() => supabase
         .from('cortana_queries')
         .select('dominio, success, created_at, error_message')
         .eq('mode', 'online')
-        .gte('created_at', start.toISOString())
-        .limit(5000);
-      if (error) throw error;
-      const rows = data || [];
-      const minuteAgo = Date.now() - 60000;
-      const next = new Date(start.getTime() + 24 * 3600 * 1000);
-      return {
-        total: rows.length,
-        pncp: rows.filter(r => r.dominio === 'PNCP').length,
-        pen: rows.filter(r => r.dominio !== 'PNCP').length,
-        failures: rows.filter(r => r.success === false).length,
-        lastMinute: rows.filter(r => new Date(r.created_at).getTime() > minuteAgo).length,
-        limitHit: rows.some(r => /429|limite|quota/i.test(r.error_message || '')),
-        resetAt: next,
-      };
+        .gte('created_at', startOfPacificDay().toISOString())
+        .order('created_at', { ascending: false }));
+
+      return summarizeAIUsage(rows);
     },
   });
 
@@ -49,7 +47,12 @@ const ManutencaoIA: React.FC = () => {
   const used = data?.total ?? 0;
   const remaining = Math.max(0, limit - used);
   const pct = Math.min(100, (used / limit) * 100);
-  const saveLimit = (v: number) => { if (v > 0) { setLimit(v); localStorage.setItem(LIMIT_KEY, String(v)); } };
+  const saveLimit = (value: number) => {
+    const validLimit = parseDailyLimit(value);
+    setLimit(validLimit);
+    localStorage.setItem(LIMIT_KEY, String(validLimit));
+    return validLimit;
+  };
 
   return (
     <div className="container mx-auto max-w-5xl space-y-6 px-4 py-6">
@@ -108,11 +111,18 @@ const ManutencaoIA: React.FC = () => {
       <Card className="rounded-2xl">
         <CardHeader><CardTitle className="text-base">Como esse número é calculado</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-sm text-muted-foreground">
-          <p>A Cortana PEN e o adaPNCP usam a mesma chave gratuita, então o limite diário é dividido entre os dois. O Google não informa o saldo restante; o número acima é uma estimativa feita a partir das perguntas registradas no sistema.</p>
+          <p>A Cortana PEN e o adaPNCP usam a mesma chave gratuita, então o limite diário é dividido entre os dois. O Google não informa o saldo restante de perguntas ou tokens; o número acima é uma estimativa feita a partir das suas perguntas registradas no sistema.</p>
           <p>As sugestões de chamados, a análise do Supervisor e a leitura de PDF MEXX também gastam desse limite, mas não entram nessa contagem.</p>
-          <div className="flex items-center gap-2">
-            <span>Limite diário do seu plano:</span>
-            <Input type="number" min={1} className="w-28" defaultValue={limit} onBlur={e => saveLimit(Number(e.target.value))} />
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="daily-ai-limit">Limite diário do seu plano:</label>
+            <Input
+              id="daily-ai-limit"
+              type="number"
+              min={1}
+              className="w-28"
+              defaultValue={limit}
+              onBlur={event => { event.currentTarget.value = String(saveLimit(Number(event.currentTarget.value))); }}
+            />
           </div>
         </CardContent>
       </Card>

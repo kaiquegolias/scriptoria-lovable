@@ -1,6 +1,5 @@
-# Migração WebLLM
-- [ ] Analisar e documentar todos os recursos e limites.
-- [ ] Implementar motor local compartilhado, WebGPU, seleção automática, cache e progresso.
-- [ ] Migrar chat PEN/PNCP, sugestões, Supervisor, documentos e MEXX.
-- [ ] Desativar endpoints de inferência pagos sem apagar dados.
-- [ ] Validar testes e navegador; registrar relatório e salvar alterações.
+# Conclusão da Manutenção da IA
+- [x] Revisar a página, o menu e o cálculo de uso.
+- [x] Corrigir o registro de falhas e a contagem sem limite de mil linhas.
+- [x] Validar os limites com testes automatizados e conferir a navegação disponível.
+- [x] Salvar as alterações no histórico.

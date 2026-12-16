@@ -33,7 +33,7 @@ export function useCortana() {
     setMessages(prev => [...prev, userMsg]);
     setIsLoading(true);
     const startedAt = Date.now();
-    let logSuccess = true;
+    let logSuccess: boolean | null = true;
     let logError: string | null = null;
 
     // Build message history for context
@@ -79,6 +79,8 @@ export function useCortana() {
       if (!resp.ok) {
         const errorData = await resp.json().catch(() => ({}));
         const errorMsg = errorData.error || `Erro ${resp.status}`;
+        logSuccess = false;
+        logError = `${resp.status}: ${errorMsg}`;
         
         if (resp.status === 429) {
           toast.error('Limite de requisições excedido. Tente novamente em alguns minutos.');
@@ -147,7 +149,10 @@ export function useCortana() {
         }
       }
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
+      if (err instanceof Error && err.name === 'AbortError') {
+        logSuccess = null;
+        return;
+      }
       console.error('Cortana chat error:', err);
       logSuccess = false;
       logError = err instanceof Error ? err.message : 'Erro desconhecido';
