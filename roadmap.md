@@ -1,5 +1,6 @@
-# Conclusão da Manutenção da IA
-- [x] Revisar a página, o menu e o cálculo de uso.
-- [x] Corrigir o registro de falhas e a contagem sem limite de mil linhas.
-- [x] Validar os limites com testes automatizados e conferir a navegação disponível.
-- [x] Salvar as alterações no histórico.
+# Novo Dashboard Profissional
+- [x] Mapear os dados e as navegações já disponíveis.
+- [ ] Criar a nova central de operações com indicadores, gráficos e prioridades.
+- [ ] Validar os cálculos do painel com testes automatizados.
+- [ ] Conferir a apresentação e a navegação no navegador.
+- [ ] Salvar as alterações no histórico.

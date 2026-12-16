@@ -1,5 +1,5 @@
-
 import React from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 
 interface StatCardProps {
   title: string;
@@ -7,7 +7,18 @@ interface StatCardProps {
   description?: string;
   icon: React.ReactNode;
   color?: string;
+  loading?: boolean;
 }
+
+const colorMap: Record<string, { icon: string; line: string }> = {
+  primary: { icon: 'bg-primary/10 text-primary', line: 'bg-primary' },
+  success: { icon: 'bg-success/10 text-success', line: 'bg-success' },
+  warning: { icon: 'bg-warning/10 text-warning', line: 'bg-warning' },
+  error: { icon: 'bg-destructive/10 text-destructive', line: 'bg-destructive' },
+  info: { icon: 'bg-primary/10 text-primary', line: 'bg-primary' },
+  pncp: { icon: 'bg-estruturante-pncp/10 text-estruturante-pncp', line: 'bg-estruturante-pncp' },
+  pen: { icon: 'bg-estruturante-pen/10 text-estruturante-pen', line: 'bg-estruturante-pen' },
+};
 
 const StatCard: React.FC<StatCardProps> = ({
   title,
@@ -15,31 +26,31 @@ const StatCard: React.FC<StatCardProps> = ({
   description,
   icon,
   color = 'primary',
+  loading = false,
 }) => {
-  const colorMap: Record<string, string> = {
-    primary: 'bg-primary/10 text-primary',
-    success: 'bg-success/10 text-success',
-    warning: 'bg-warning/10 text-warning',
-    error: 'bg-destructive/10 text-destructive',
-    info: 'bg-primary/10 text-primary',
-    pncp: 'bg-estruturante-pncp/10 text-estruturante-pncp',
-    pen: 'bg-estruturante-pen/10 text-estruturante-pen',
-  };
-
-  const bgColor = colorMap[color] || colorMap.primary;
+  const tone = colorMap[color] || colorMap.primary;
 
   return (
-    <div className="bg-card border border-border/60 rounded-2xl overflow-hidden hover:shadow-lg transition-all duration-300">
-      <div className="flex items-start gap-4 p-5">
-        <div className={`p-2.5 rounded-xl ${bgColor} shrink-0`}>
+    <div className="group relative h-full overflow-hidden rounded-2xl border border-border/70 bg-card p-5 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-lg">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{title}</h3>
+          {loading ? (
+            <Skeleton className="mt-3 h-9 w-20" />
+          ) : (
+            <p className="mt-2 text-3xl font-bold tracking-tight tabular-nums lg:text-4xl">{value}</p>
+          )}
+        </div>
+        <div className={`shrink-0 rounded-xl p-2.5 ${tone.icon}`}>
           {icon}
         </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-          <p className="text-2xl font-bold mt-0.5">{value}</p>
-          {description && <p className="text-xs text-muted-foreground mt-0.5">{description}</p>}
-        </div>
       </div>
+      <div className="mt-3 min-h-4">
+        {loading ? <Skeleton className="h-3 w-32" /> : description && (
+          <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+        )}
+      </div>
+      <div className={`absolute inset-x-0 bottom-0 h-0.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100 ${tone.line}`} />
     </div>
   );
 };
