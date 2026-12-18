@@ -1,8 +1,9 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useCortanaDomain } from '@/context/CortanaDomainContext';
+import { readChatStream } from '@/lib/chatStream';
 
 export interface CortanaMessage {
   id: string;
@@ -19,9 +20,14 @@ export function useCortana() {
   const { user } = useAuth();
   const domain = useCortanaDomain();
   const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => () => { abortRef.current?.abort(); }, []);
 
   const sendMessage = useCallback(async (input: string) => {
-    if (!user || !input.trim()) return;
+    if (!user || !input.trim() || abortRef.current) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 60_000);
 
     const userMsg: CortanaMessage = {
       id: crypto.randomUUID(),
@@ -37,7 +43,7 @@ export function useCortana() {
     let logError: string | null = null;
 
     // Build message history for context
-    const chatHistory = [...messages, userMsg].map(m => ({
+    const chatHistory = [...messages.filter(m => m.role !== 'assistant' || !m.content.includes('**Não foi possível concluir:**')), userMsg].slice(-6).map(m => ({
       role: m.role as 'user' | 'assistant',
       content: m.content,
     }));
@@ -64,102 +70,46 @@ export function useCortana() {
     };
 
     try {
-      abortRef.current = new AbortController();
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session) throw new Error('Sua sessão expirou. Entre novamente para usar a IA.');
+      if (controller.signal.aborted) throw new DOMException('Cancelado', 'AbortError');
 
       const resp = await fetch(CHAT_URL, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
+          Authorization: `Bearer ${session.access_token}`,
+          apikey: import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
         },
         body: JSON.stringify({ messages: chatHistory, userId: user.id, domain }),
-        signal: abortRef.current.signal,
+        signal: controller.signal,
       });
 
       if (!resp.ok) {
         const errorData = await resp.json().catch(() => ({}));
         const errorMsg = errorData.error || `Erro ${resp.status}`;
-        logSuccess = false;
-        logError = `${resp.status}: ${errorMsg}`;
-        
-        if (resp.status === 429) {
-          toast.error('Limite de requisições excedido. Tente novamente em alguns minutos.');
-        } else if (resp.status === 402) {
-          toast.error('Créditos insuficientes. Adicione créditos ao workspace.');
-        } else {
-          toast.error(errorMsg);
-        }
-        
-        setIsLoading(false);
-        return;
+        throw new Error(`${resp.status}: ${errorMsg}`);
       }
 
-      if (!resp.body) throw new Error('No response body');
-
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let textBuffer = '';
-      let streamDone = false;
-
-      while (!streamDone) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        textBuffer += decoder.decode(value, { stream: true });
-
-        let newlineIndex: number;
-        while ((newlineIndex = textBuffer.indexOf('\n')) !== -1) {
-          let line = textBuffer.slice(0, newlineIndex);
-          textBuffer = textBuffer.slice(newlineIndex + 1);
-
-          if (line.endsWith('\r')) line = line.slice(0, -1);
-          if (line.startsWith(':') || line.trim() === '') continue;
-          if (!line.startsWith('data: ')) continue;
-
-          const jsonStr = line.slice(6).trim();
-          if (jsonStr === '[DONE]') {
-            streamDone = true;
-            break;
-          }
-
-          try {
-            const parsed = JSON.parse(jsonStr);
-            const content = parsed.choices?.[0]?.delta?.content as string | undefined;
-            if (content) upsertAssistant(content);
-          } catch {
-            textBuffer = line + '\n' + textBuffer;
-            break;
-          }
-        }
-      }
-
-      // Final flush
-      if (textBuffer.trim()) {
-        for (let raw of textBuffer.split('\n')) {
-          if (!raw) continue;
-          if (raw.endsWith('\r')) raw = raw.slice(0, -1);
-          if (raw.startsWith(':') || raw.trim() === '') continue;
-          if (!raw.startsWith('data: ')) continue;
-          const jsonStr = raw.slice(6).trim();
-          if (jsonStr === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(jsonStr);
-            const content = parsed.choices?.[0]?.delta?.content as string | undefined;
-            if (content) upsertAssistant(content);
-          } catch { /* ignore */ }
-        }
-      }
+      if (!resp.body) throw new Error('O Gemini não enviou uma resposta. Tente novamente.');
+      await readChatStream(resp.body, upsertAssistant);
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
+      if (controller.signal.aborted && !timedOut) {
         logSuccess = null;
         return;
       }
       console.error('Cortana chat error:', err);
       logSuccess = false;
-      logError = err instanceof Error ? err.message : 'Erro desconhecido';
-      toast.error('Erro ao comunicar com a Cortana.');
+      logError = timedOut ? 'A resposta demorou mais que o esperado. Tente novamente ou use a Busca Local.'
+        : err instanceof Error ? err.message : 'Não foi possível comunicar com a IA. Tente novamente.';
+      toast.error(logError);
+      upsertAssistant(`${assistantContent ? '\n\n**Resposta incompleta.** ' : ''}**Não foi possível concluir:** ${logError}`);
     } finally {
-      setIsLoading(false);
-      abortRef.current = null;
+      clearTimeout(timeout);
+      if (abortRef.current === controller) {
+        setIsLoading(false);
+        abortRef.current = null;
+      }
 
       // Log query for training/metrics dashboard (fire-and-forget)
       try {
@@ -180,12 +130,12 @@ export function useCortana() {
   }, [user, messages, domain]);
 
   const clearChat = useCallback(() => {
+    abortRef.current?.abort();
     setMessages([]);
   }, []);
 
   const stopGeneration = useCallback(() => {
     abortRef.current?.abort();
-    setIsLoading(false);
   }, []);
 
   return {

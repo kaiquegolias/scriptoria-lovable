@@ -1,15 +1,14 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { z } from "https://esm.sh/zod@3.23.8";
+import { boundHistory, contextSection, SHEET_TIMEOUT_MS, MAX_LIVE_SHEETS, GEMINI_TIMEOUT_MS } from './policy.ts';
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
-
-interface ChatMessage {
-  role: "user" | "assistant" | "system";
-  content: string;
-}
+const requestSchema = z.object({
+  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(30_000) })).min(1).max(100),
+  userId: z.string().uuid().optional(),
+  domain: z.enum(['PEN', 'PNCP']).default('PEN'),
+});
 
 const truncate = (text: string, maxLen: number) =>
   text && text.length > maxLen ? text.slice(0, maxLen) + "…" : (text || "");
@@ -74,14 +73,21 @@ function isBinaryContent(content: string): boolean {
   return indicators.filter(i => content.includes(i)).length >= 3;
 }
 
+const sheetCache = new Map<string, { text: string; expires: number }>();
 async function fetchSheetCSV(url: string): Promise<string | null> {
   try {
     const match = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
     if (!match) return null;
     const csvUrl = `https://docs.google.com/spreadsheets/d/${match[1]}/export?format=csv`;
-    const resp = await fetch(csvUrl, { redirect: "follow" });
+    const cached = sheetCache.get(csvUrl);
+    if (cached && cached.expires > Date.now()) return cached.text;
+    const resp = await fetch(csvUrl, { redirect: "follow", signal: AbortSignal.timeout(SHEET_TIMEOUT_MS) });
     if (!resp.ok) return null;
-    return await resp.text();
+    const text = await resp.text();
+    if (text.length > 1_000_000 || /<!doctype html|<html/i.test(text)) return null;
+    if (sheetCache.size >= 20) sheetCache.delete(sheetCache.keys().next().value!);
+    sheetCache.set(csvUrl, { text, expires: Date.now() + 60_000 });
+    return text;
   } catch {
     return null;
   }
@@ -115,20 +121,28 @@ serve(async (req) => {
   }
 
   try {
-    const { messages, userId, domain: rawDomain }: { messages: ChatMessage[]; userId: string; domain?: string } = await req.json();
-    const domain: "PEN" | "PNCP" = rawDomain === "PNCP" ? "PNCP" : "PEN";
-
-    if (!messages || !userId) {
-      return new Response(
-        JSON.stringify({ error: "messages and userId are required" }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    const jsonResponse = (error: string, status: number) => new Response(JSON.stringify({ error }), {
+      status, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+    if (req.method !== 'POST') return jsonResponse('Método não permitido.', 405);
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+    const authorization = req.headers.get('Authorization');
+    if (!authorization?.startsWith('Bearer ')) return jsonResponse('Entre novamente para usar a IA.', 401);
+    const authClient = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      global: { headers: { Authorization: authorization } },
+    });
+    const { data: { user }, error: authError } = await authClient.auth.getUser(authorization.slice(7));
+    if (authError || !user) return jsonResponse('Sua sessão expirou. Entre novamente para usar a IA.', 401);
+    const parsed = requestSchema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) return jsonResponse(`Pergunta inválida: ${parsed.error.issues.map(i => i.message).join('; ')}`, 400);
+    if (parsed.data.userId && parsed.data.userId !== user.id) return jsonResponse('Usuário inválido para esta sessão.', 403);
+    const { domain } = parsed.data;
+    const userId = user.id;
+    const messages = boundHistory(parsed.data.messages);
 
     const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
     if (!GEMINI_API_KEY) throw new Error("GEMINI_API_KEY is not configured");
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
@@ -142,28 +156,37 @@ serve(async (req) => {
     const ticketNums = Array.from(queryText.matchAll(/\d{6,}/g)).map(m => m[0]);
 
     // ─── Parallel fetch ───
+    const results = await Promise.all([
+      supabase.from("scripts")
+        .select("nome, situacao, modelo, estruturante, nivel, produto")
+        .eq("user_id", userId)
+        .eq("estruturante", domain).abortSignal(AbortSignal.timeout(8000)),
+      supabase.from("chamados")
+        .select("id, titulo, numero_chamado, acompanhamento, classificacao, pen_produto, pen_modulo, status, data_atualizacao")
+        .eq("user_id", userId).eq("estruturante", domain).is('data_exclusao', null)
+        .in("status", ["resolvido", "aguardando devolutiva", "em andamento"])
+        .order("data_atualizacao", { ascending: false }).limit(80).abortSignal(AbortSignal.timeout(8000)),
+      supabase.from("kb_documents").select("title, content, category, source").eq("dominio", domain)
+        .abortSignal(AbortSignal.timeout(8000)),
+      supabase.from("scripts_library").select("title, description, content, sistema, tags")
+        .limit(200).abortSignal(AbortSignal.timeout(8000)),
+      ticketNums.length ? supabase.from('chamados')
+        .select('id, titulo, numero_chamado, acompanhamento, classificacao, pen_produto, pen_modulo, status, data_atualizacao')
+        .eq('user_id', userId).eq('estruturante', domain).is('data_exclusao', null)
+        .in('numero_chamado', ticketNums).limit(20).abortSignal(AbortSignal.timeout(8000))
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    if (results.some(result => result.error)) {
+      console.error('Knowledge retrieval failed', results.map(result => result.error?.code || null));
+      return jsonResponse('Não foi possível consultar as fontes internas. Tente novamente.', 503);
+    }
     const [
       { data: scripts },
       { data: closedTickets },
       { data: kbDocs },
       { data: scriptsLib },
-    ] = await Promise.all([
-      supabase.from("scripts")
-        .select("nome, situacao, modelo, estruturante, nivel, produto")
-        .eq("user_id", userId)
-        .eq("estruturante", domain),
-      supabase.from("chamados")
-        .select("id, titulo, acompanhamento, classificacao, pen_produto, pen_modulo, status, data_atualizacao")
-        .eq("user_id", userId)
-        .eq("estruturante", domain)
-        .in("status", ["resolvido", "aguardando devolutiva", "em andamento"])
-        .order("data_atualizacao", { ascending: false })
-        .limit(80),
-      supabase.from("kb_documents").select("title, content, category, source").eq("dominio", domain),
-      supabase.from("scripts_library")
-        .select("title, description, content, sistema, tags")
-        .limit(200),
-    ]);
+      { data: exactTickets },
+    ] = results;
 
     // ─── Rank scripts (modelos de resposta) — top priority ───
     const rankedScripts = (scripts || [])
@@ -182,13 +205,14 @@ Resposta sugerida: ${truncate(s.modelo, 500)}`)
       .join("\n---\n");
 
     // ─── Rank tickets ───
-    const rankedTickets = (closedTickets || [])
+    const ticketCandidates = [...new Map([...(exactTickets || []), ...(closedTickets || [])].map(t => [t.id, t])).values()];
+    const rankedTickets = ticketCandidates
       .map(t => {
         const base = relevanceScore(
           `${t.titulo} ${t.acompanhamento} ${t.classificacao || ""} ${t.pen_produto || ""} ${t.pen_modulo || ""}`,
           keywords, products
         );
-        const ticketBoost = ticketNums.some(n => (t.titulo || "").includes(n)) ? 200 : 0;
+        const ticketBoost = ticketNums.some(n => t.numero_chamado === n || (t.titulo || "").includes(n)) ? 200 : 0;
         return { ...t, score: base + ticketBoost };
       })
       .filter(t => t.score > 0)
@@ -196,7 +220,7 @@ Resposta sugerida: ${truncate(s.modelo, 500)}`)
       .slice(0, 12);
 
     const ticketsCtx = rankedTickets
-      .map((t, i) => `[CHAMADO ${i + 1}] ${t.titulo} · status=${t.status} · ${t.pen_produto || "s/produto"}${t.pen_modulo ? "/" + t.pen_modulo : ""}
+      .map((t, i) => `[CHAMADO ${i + 1}] ${t.numero_chamado || ''} ${t.titulo} · status=${t.status} · ${t.pen_produto || "s/produto"}${t.pen_modulo ? "/" + t.pen_modulo : ""}
 Classificação: ${t.classificacao || "n/d"}
 Acompanhamento: ${truncate(t.acompanhamento, 400)}`)
       .join("\n---\n");
@@ -231,12 +255,16 @@ ${truncate(s.content || "", 500)}`)
       .map(d => ({ ...d, score: relevanceScore(`${d.title} ${d.content}`, keywords, products) }))
       .sort((a, b) => b.score - a.score);
 
-    for (const doc of rankedDocs.slice(0, 12)) {
-      const sheetUrl = (doc.content || "").match(/https:\/\/docs\.google\.com\/spreadsheets\/[^\s)]+/)?.[0]
-        || ((doc.source || "").includes("docs.google.com/spreadsheets") ? doc.source : null);
+    const sheetUrlFor = (doc: { content: string; source: string }) => (doc.content || '').match(/https:\/\/docs\.google\.com\/spreadsheets\/[^\s)]+/)?.[0]
+      || ((doc.source || '').includes('docs.google.com/spreadsheets') ? doc.source : null);
+    const selectedDocs = rankedDocs.filter(doc => doc.score > 0 || (ticketNums.length && sheetUrlFor(doc))).slice(0, 8);
+    const sheetUrls = [...new Set(selectedDocs.map(sheetUrlFor).filter((url): url is string => !!url))].slice(0, MAX_LIVE_SHEETS);
+    const sheetResults = new Map(await Promise.all(sheetUrls.map(async url => [url, await fetchSheetCSV(url)] as const)));
+    for (const doc of selectedDocs) {
+      const sheetUrl = sheetUrlFor(doc);
 
       if (sheetUrl) {
-        const csv = await fetchSheetCSV(sheetUrl);
+        const csv = sheetResults.get(sheetUrl);
         if (csv) {
           if (ticketNums.length) {
             const lines = csv.split("\n");
@@ -248,8 +276,9 @@ ${truncate(s.content || "", 500)}`)
             }
           }
           kbParts.push(`[PLANILHA] ${doc.title}\n${truncate(csv, 2500)}`);
+          continue;
         }
-        continue;
+        // A slow/unavailable live sheet must not discard already indexed text.
       }
 
       if ((doc.content || "").startsWith("[PLANILHA]")) {
@@ -344,66 +373,66 @@ Passo a passo objetivo (numerado). Cite comandos, campos, telas.
 ═══════════════════════════════════════
 ▓▓ MODELOS DE RESPOSTA (prioridade máxima) ▓▓
 ═══════════════════════════════════════
-${modelosCtx || "(nenhum modelo relevante encontrado)"}
+${contextSection(modelosCtx, 3000) || "(nenhum modelo relevante encontrado)"}
 
 ═══════════════════════════════════════
 ▓▓ CHAMADOS RELEVANTES ▓▓
 ═══════════════════════════════════════
-${ticketsCtx || "(nenhum chamado similar encontrado)"}
+${contextSection(ticketsCtx, 3000) || "(nenhum chamado similar encontrado)"}
 
 ═══════════════════════════════════════
 ▓▓ PROCEDIMENTOS TÉCNICOS ▓▓
 ═══════════════════════════════════════
-${libCtx || "(nenhum procedimento relevante)"}
+${contextSection(libCtx, 2000) || "(nenhum procedimento relevante)"}
 
 ═══════════════════════════════════════
 ▓▓ DOCUMENTOS DA BASE DE CONHECIMENTO ▓▓
 ═══════════════════════════════════════
-${kbCtx || "(nenhum documento relevante)"}`;
+${contextSection(kbCtx, 4000) || "(nenhum documento relevante)"}`;
 
     const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
       method: "POST",
+      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
       headers: {
         Authorization: `Bearer ${GEMINI_API_KEY}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
         model: "gemini-2.5-flash",
+        reasoning_effort: "none",
+        max_tokens: 2048,
         messages: [
           { role: "system", content: systemPrompt },
-          ...messages.slice(-12),
+          ...messages,
         ],
         stream: true,
       }),
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error("AI API error:", response.status, errorText);
+      await response.body?.cancel();
+      console.error("AI API error:", response.status);
 
       if (response.status === 429) {
         return new Response(
-          JSON.stringify({ error: "Limite de requisições excedido. Aguarde alguns minutos." }),
+          JSON.stringify({ error: "O limite gratuito do Gemini foi atingido. Aguarde a renovação indicada no Google AI Studio ou use a Busca Local." }),
           { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
         );
       }
-      if (response.status === 402) {
-        return new Response(
-          JSON.stringify({ error: "Créditos insuficientes. Adicione créditos ao workspace." }),
-          { status: 402, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
-      }
-      throw new Error(`AI API error: ${response.status}`);
+      if (response.status === 401 || response.status === 403) return jsonResponse('A chave do Gemini não foi aceita. Verifique a chave no Google AI Studio.', 503);
+      return jsonResponse('O Gemini está indisponível no momento. Tente novamente ou use a Busca Local.', 503);
     }
 
     return new Response(response.body, {
-      headers: { ...corsHeaders, "Content-Type": "text/event-stream" },
+      headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
     });
 
   } catch (error) {
     console.error("Error in cortana-chat:", error);
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "Erro desconhecido" }),
+      JSON.stringify({ error: error instanceof Error && error.name === 'TimeoutError'
+        ? 'A consulta demorou mais que o esperado. Tente novamente ou use a Busca Local.'
+        : 'Não foi possível atender à pergunta. Tente novamente ou use a Busca Local.' }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );
   }
